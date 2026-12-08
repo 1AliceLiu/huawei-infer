@@ -1,0 +1,64 @@
+name: huawei-infer
+
+services:
+  worker:
+    image: ${HUAWEI_IMAGE:-huawei-infer:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    stop_signal: SIGINT
+    stop_grace_period: 30s
+    command: [python3, -u, deepstream_worker.py,
+      --sources-file, /config/sources.txt,
+      --calibration-file, /config/calibration_base.json,
+      --calibration-overrides, /config/calibration_overrides.json,
+      --calibration-writable, /runtime/camera_regions.json,
+      --occlusion-hold-s, "2.0", --allow-predicted-crossing,
+      --events-db, /data/events.sqlite3,
+      --counting-since, "${COUNTING_SINCE:?Set the existing counting baseline in .env}"]
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_ID:-3}"]
+              capabilities: [gpu]
+    shm_size: 1gb
+    ports:
+      - "${PREVIEW_BIND:-0.0.0.0}:${PREVIEW_PORT:-18196}:8000"
+      - "127.0.0.1:${PREVIEW_GROUP1_PORT:-18197}:8001"
+      - "127.0.0.1:${PREVIEW_GROUP2_PORT:-18198}:8002"
+    volumes:
+      - type: bind
+        source: ./models
+        target: /app/models
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./config
+        target: /config
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${RUNTIME_DIR:-./runtime}
+        target: /runtime
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${DATA_DIR:-./data}
+        target: /data
+        bind: {create_host_path: false}
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5).read()"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}

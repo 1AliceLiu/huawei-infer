@@ -1,0 +1,14 @@
+.env
+config/
+private/
+models/*
+!models/manifest.json
+!models/README.md
+runtime/*
+!runtime/.gitkeep
+data/*
+!data/.gitkeep
+verification/
+__pycache__/
+*.pyc
+*.log
