@@ -12,6 +12,26 @@ import threading
 from urllib.parse import urlsplit
 
 
+def load_source_map(path, source_urls):
+    """Separate transport URLs from stable calibration/event identities."""
+    if path is None:
+        return {url: url for url in source_urls}
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Source identity map contains duplicate keys")
+            result[key] = value
+        return result
+    mapping = json.loads(Path(path).read_text(encoding="utf-8-sig"), object_pairs_hook=unique_pairs)
+    if (not isinstance(mapping, dict) or set(mapping) != set(source_urls)
+            or any(not isinstance(value, str) or not value or value != value.strip()
+                   for value in mapping.values())
+            or len(set(mapping.values())) != len(mapping)):
+        raise ValueError("Source identity map must cover every input exactly once with unique nonempty original identities")
+    return mapping
+
+
 def camera_key(source, crop):
     return hashlib.sha256(json.dumps([str(source), crop], separators=(",", ":")).encode()).hexdigest()
 

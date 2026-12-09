@@ -22,7 +22,7 @@ from ultralytics.engine.results import Results
 from deepstream_adapter import NativeTracker, SourceClock
 from deepstream_weak import WeakContinuation
 from realtime_web import FrameHub, MJPEGHandler, STOP, _encode_worker, cam_name, placeholder, put_latest
-from region_calibration import CalibrationStore, camera_key
+from region_calibration import CalibrationStore, camera_key, load_source_map
 from stage_timing import METRICS
 from traffic_api import EventStore, TrafficCamera
 
@@ -89,6 +89,7 @@ def meta_items(node, cast):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sources-file", type=Path, required=True)
+    parser.add_argument("--source-map", type=Path, help="Map transport URLs to stable original camera identities")
     parser.add_argument("--calibration-file", type=Path, required=True)
     parser.add_argument("--calibration-overrides", type=Path)
     parser.add_argument("--calibration-writable", type=Path)
@@ -105,6 +106,10 @@ def main():
             if line.strip() and not line.lstrip().startswith("#")]
     if not urls or len(set(urls)) != len(urls):
         parser.error("Sources must be nonempty and unique")
+    try:
+        source_map = load_source_map(args.source_map, urls)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
     if not 0 <= args.occlusion_hold_s <= 5:
         parser.error("Occlusion hold must be between 0 and 5 seconds")
     if args.events_db.resolve().is_relative_to(Path("/production")):
@@ -116,8 +121,9 @@ def main():
     started = time.monotonic()
     streams = []
     for url in urls:
-        key = camera_key(url, None)
-        name = CAMERA_NAMES.get(url, cam_name(url))
+        identity_source = source_map[url]
+        key = camera_key(identity_source, None)
+        name = CAMERA_NAMES.get(identity_source, cam_name(identity_source))
         camera = TrafficCamera(key, name, calibrations, store,
                                allow_prediction=args.allow_predicted_crossing)
         camera.tracker = NativeTracker()

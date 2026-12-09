@@ -1,0 +1,39 @@
+{
+  "services": {
+    "worker": {
+      "image": "huawei-infer:shared-capture-20261209-085844-r3",
+      "command": [
+        "python3",
+        "-u",
+        "deepstream_worker.py",
+        "--sources-file",
+        "/config/shared-sources.txt",
+        "--calibration-file",
+        "/config/calibration_base.json",
+        "--calibration-overrides",
+        "/config/calibration_overrides.json",
+        "--calibration-writable",
+        "/runtime/camera_regions.json",
+        "--occlusion-hold-s",
+        "2.0",
+        "--allow-predicted-crossing",
+        "--events-db",
+        "/data/events.sqlite3",
+        "--counting-since",
+        "2026-12-03T02:19:21+00:00",
+        "--source-map",
+        "/config/shared-source-identities.json"
+      ],
+      "networks": [
+        "default",
+        "raw"
+      ]
+    }
+  },
+  "networks": {
+    "raw": {
+      "name": "huawei-infer-raw",
+      "external": true
+    }
+  }
+}

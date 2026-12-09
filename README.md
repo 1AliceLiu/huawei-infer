@@ -87,7 +87,7 @@ chmod 600 .env
 # 编辑 .env：HUAWEI_IMAGE、GPU_ID、端口、COUNTING_SINCE
 ```
 
-**`COUNTING_SINCE` 必须沿用当前生产值**（当前为 `2026-12-03T02:19:21+00:00`）。重置它会改变累计计数基线。端口、GPU 和绑定地址按目标机器调整。
+**复用本项目数据时，`COUNTING_SINCE` 必须保持既有值**（当前为 `2026-12-03T02:19:21+00:00`）。重置它会改变累计计数基线。端口、GPU 和绑定地址按目标机器调整。
 
 `runtime/` 和 `data/` 必须对容器 UID `10001` 可写：
 
@@ -96,34 +96,38 @@ chown -R 10001:10001 runtime data
 chmod 750 runtime data
 ```
 
-## 4. 构建
+## 4. 独立测试部署
+
+先按[部署与逐路 20 FPS 验收流程](docs/DEPLOYMENT.md)准备原始流输入、标定和隔离资源。
+目标是每路真实检测至少 20 FPS；现有按需 MJPEG 预览约 10 FPS，两者分别验收。
 
 ```sh
 cd /home/pzq/huawei-infer
-docker compose config --quiet
-docker compose build worker
+python3 scripts/check_deployment.py
+sh scripts/deploy.sh
 ```
 
-镜像内已烘焙 Python 源码；修改源码后必须重新 `build`，`restart` 不会加载新代码。
+部署脚本先检查，再构建镜像，构建后重新检查才启动本项目 worker。
+预检查询 Compose 与生产容器的配置，不发起摄像头连接，不读取生产检测或计数结果。
+当前 14 路源与生产同源，检查会拒绝启动；须先落实隔离的原始流分发。
+GPU 固定为宿主 GPU 2，独立端口默认 18196–18198；GPU 3 与 18090/18096–18098 留给生产。
+重建前若测试 worker 已在运行，先只停止本项目 worker，再走上述部署流程。
 
-## 5. 启动与验证
+## 5. 启动后的检查
+
+仅在预检通过且已部署后执行，默认测试地址如下；端口调整时同步修改命令：
 
 ```sh
-docker compose up -d --wait
 docker compose ps
+curl -fsS http://127.0.0.1:18196/health
+docker compose logs --since 5m worker
 ```
 
-验证：
+必须逐路检查 status、fps、frames、last_frame_age_s 和 source_clock_resets。
+当前 healthy 只要求至少一路近期有帧，不能证明全部源正常，也不能替代 20 FPS 验收。
+不要使用长连接 /stream 做不设时限的命令行健康检查。
 
-```sh
-curl -fsS http://127.0.0.1:${PREVIEW_PORT:-18196}/health
-curl -fsS http://127.0.0.1:${PREVIEW_PORT:-18196}/api/traffic/cameras | head -c 500
-curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:${PREVIEW_PORT:-18196}/stream/0
-```
-
-`/health` 的 `healthy` 为 `true`，各摄像头 `status` 不长期停留在 `waiting_for_frame`。预览主页为 `http://<host>:<PREVIEW_PORT>/`。
-
-API（worker 本身不做鉴权，生产必须经外部网关）：
+API：
 
 ```text
 GET /api/traffic/cameras
@@ -133,48 +137,49 @@ GET /health
 GET /, /stream/<i>, /snapshot/<i>, /calibrate/<i>, /class-roi/<i>
 ```
 
-## 6. 替换现有生产 worker
+worker 本身不做鉴权；对外访问须使用已有受保护入口或 SSH 转发。
 
-1. 备份生产库和运行时标定：
-   ```sh
-   sqlite3 /path/to/events.sqlite3 ".backup /safe/path/events_backup.sqlite3"
-   cp /path/to/camera_regions.json /safe/path/camera_regions.json
-   ```
-2. 停止旧 worker，释放 GPU 和 `18096–18098` 端口。不要删除旧 `data/`、`runtime/`、`private/`。
-3. 让新仓库使用同一份 `COUNTING_SINCE`；数据库可继续使用旧 `data/`（SQLite 备份后切换），或恢复到新仓库 `data/`。
-4. 设置 `.env`：`PREVIEW_PORT=18096`、`PREVIEW_GROUP1_PORT=18097`、`PREVIEW_GROUP2_PORT=18098`，然后：
-   ```sh
-   docker compose up -d --wait
-   ```
-5. **网关切换**：现有 nginx 的上游是旧 Compose 网络内的 `worker:8000`。新 worker 属于 `huawei-infer` 项目，必须把网关上游改到新 worker（加入同一网络并使用服务名，或代理到主机 `18096`），再做 401 和原 token 验证。此步骤不在本仓库内，切换前必须确认。
-6. 验证摄像头顺序/ID、历史事件、累计计数基线、三路预览和客户 API。
+## 6. 与 huawei 生产的边界
 
-只做并排验证时，保持默认端口 `18196–18198`，并使用独立的 `RUNTIME_DIR`/`DATA_DIR`/空库，避免与生产冲突。
+本流程只部署 huawei-infer，不停止或替换 huawei-production worker/gateway，不切换生产网关。
+模型、配置、runtime、data 均使用本仓库真实目录，不挂载生产数据库或动态读取生产标定。
+生产 /stream、/snapshot、检测/计数 API 不作为本项目的推理输入。
+旧 .infer_preview/run_preview.sh 是生产画面转发入口，不用于独立推理部署。
+
+原始流分发是单独的接入工程。若要让生产改从共享分发服务读取，涉及生产链路变更，不能用本测试流程顺带切换。
+共享分发不会必然平分帧率，但独立队列、慢消费者处理和共享资源开销都需要实际验证。
 
 ## 7. 运维
 
 ```sh
 docker compose logs -f --tail 200 worker
-docker compose restart worker          # 只重启，不更新代码
+docker compose stop worker             # 仅停止本项目，保留 data/runtime
 docker compose down                    # 停止，保留 data/runtime
 ```
 
 - 数据库在线备份使用 SQLite backup API，不要只复制正在写入的主文件。
-- 升级：备份 → `docker compose build worker` → `docker compose up -d --wait`。
+- 升级：备份 → 只停止本项目 worker → `sh scripts/deploy.sh`；不通过直接 restart 绕过预检。
 - 回滚：继续使用当前 `data/`、`runtime/`，切回上一个已验证镜像标签；不要用旧库覆盖新事件。
 - 计数推送当前未启用；`/counts` 不会自动 POST 给客户。需要推送时单独启用 `traffic_push.py`。
 - 预览分组：0–6 路在 `PREVIEW_PORT+1`，7–13 路在 `PREVIEW_PORT+2`。远程查看时对三个端口做 SSH 转发，或调整 `PREVIEW_BIND`。
 
 ## 8. 上线前检查清单
 
-- [ ] `.env` 的 `COUNTING_SINCE` 与当前生产一致。
+- [ ] `.env` 的 `COUNTING_SINCE` 保持本项目已有数据所用的基线；相同基线不会导入生产历史。
 - [ ] `config/sources.txt` 路数与顺序正确；`camera_regions.json` 已从旧部署恢复（如使用）。
 - [ ] `models/*` 哈希与 `manifest.json` 一致；engine 与 GPU/TensorRT 匹配。
 - [ ] `runtime/`、`data/` 对 UID 10001 可写。
 - [ ] 目标 GPU 空闲显存足够（生产 14 路约占 32 GB）。
-- [ ] 端口 `18096–18098` 未被占用，或已按 `.env` 调整。
-- [ ] `docker compose config --quiet` 通过。
+- [ ] 测试端口 `18196–18198` 未被占用；不使用生产 GPU 3 或生产端口。
+- [ ] `python3 scripts/check_deployment.py` 通过，且原始流分发的上游接入已确认不会另开生产摄像头连接。
 - [ ] 启动后 `/health` 健康、摄像头出帧、预览有画面、事件库可写。
-- [ ] 外部网关已完成上游切换与鉴权验证，8000 不直接暴露公网。
+- [ ] 未切换生产网关；测试对外入口的访问控制已验证。
+- [ ] 按部署文档保留逐路稳态 FPS 证据；尚未执行的性能测试不得标为达标。
 
 验证证据和已知限制见 `docs/VERIFICATION.md`；文件来源与哈希差异见 `docs/INVENTORY.md`、`docs/BASELINE.md`。
+
+## 9. 坐标转换与两端代码同步
+
+独立坐标模块入口见 [coordinate_trans/CONTEXT.md](coordinate_trans/CONTEXT.md)，接口说明见 [标定](docs/COORDINATE_CALIBRATION.md)、[逐秒输出](docs/COORDINATE_RUNTIME.md)；现场控制点和接入待办见 [任务状态](docs/COORDINATE_STATUS.md)。坐标模块使用已验证的 Python 3.12+ 环境，依赖安装命令为 `python -m pip install -r coordinate_trans/requirements.txt`。远端默认宿主 Python 3.10 未安装该模块依赖，本次完整回归使用独立 Python 3.12 容器。
+
+本地和 ESGAIserver 的整合分支为 `integration/local-remote-20261209`。两侧原 master 保留；同步仅更新项目代码、文档与目录契约，各自的真实配置、模型、数据库和历史日志保留原位。本次代码同步没有部署或重启容器；部署报告只代表所注明的历史窗口，当前状态须重新查询。
