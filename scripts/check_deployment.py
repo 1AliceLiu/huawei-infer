@@ -178,10 +178,14 @@ def check_deployment(root, config, production, raw_relay=False, verified_shared_
     if "2" in production_gpus:
         raise ValueError("Production currently uses GPU 2")
     volumes = worker["volumes"]
+    production_paths = [Path(m["Source"]).resolve() for m in production["Mounts"]]
     for volume in volumes:
         path = Path(volume["source"]).resolve()
         if volume.get("type") != "bind" or not path.is_relative_to(root) or not path.is_dir():
             raise ValueError("Every worker bind source must be a real directory inside this repository")
+        if not volume.get("read_only") and any(
+                path.is_relative_to(p) or p.is_relative_to(path) for p in production_paths):
+            raise ValueError("Writable worker mounts must not overlap production mounts")
     mounts = {v["target"]: v for v in volumes}
     for target in ["/config", "/app/models", "/runtime", "/data"]:
         if target not in mounts:

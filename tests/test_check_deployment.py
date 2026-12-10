@@ -100,6 +100,17 @@ class DeploymentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inside this repository"):
             self.check()
 
+    def test_writable_mount_cannot_overlap_any_production_mount(self):
+        original = self.production["Mounts"].copy()
+        for name in ("runtime", "data"):
+            path = self.root / name
+            for source in (path, path.parent, path / "nested"):
+                with self.subTest(name=name, source=source):
+                    self.production["Mounts"] = original + [
+                        {"Source": str(source), "Destination": "/production", "RW": False}]
+                    with self.assertRaisesRegex(ValueError, "overlap production mounts"):
+                        self.check()
+
     def test_input_cannot_escape_its_mount(self):
         command = self.worker["command"]
         command[command.index("--sources-file") + 1] = "/config/../../production/sources.txt"
