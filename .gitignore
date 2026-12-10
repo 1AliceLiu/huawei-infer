@@ -33,3 +33,5 @@ logs/*
 __pycache__/
 *.pyc
 *.log
+*.jpg
+*.png
