@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>路面标注</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>路面标注 <span id="camera" class="camera"></span></h1>
+      <p id="frame-info" class="muted">正在读取原始帧…</p>
+    </div>
+    <div class="actions">
+      <span id="save-state" role="status">正在加载</span>
+      <button id="reload" type="button">重新加载</button>
+      <button id="export" type="button" disabled>导出 JSON</button>
+      <button id="save" class="primary" type="button" disabled>保存标注</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="viewer" aria-label="原始帧画面">
+      <div class="viewer-bar">
+        <div class="actions" role="group" aria-label="画面操作">
+          <button id="browse" type="button" aria-pressed="true" disabled>浏览</button>
+          <button id="point-mode" type="button" aria-pressed="false" disabled>点选标定点</button>
+        </div>
+        <div class="actions" role="group" aria-label="画面缩放">
+          <button data-zoom="fit" type="button" aria-pressed="true" disabled>适配</button>
+          <button data-zoom="1" type="button" aria-pressed="false" disabled>100%</button>
+          <button data-zoom="2" type="button" aria-pressed="false" disabled>200%</button>
+        </div>
+      </div>
+      <div id="viewport" class="viewport" tabindex="0" aria-label="原始帧，可滚动查看放大画面">
+        <p id="frame-placeholder" class="muted">正在加载原始帧…</p>
+        <svg id="frame" preserveAspectRatio="none" role="img" aria-label="相机原始帧，叠加车道 mask 和标定点" hidden>
+          <image id="frame-image"></image>
+          <g id="marks"></g>
+        </svg>
+      </div>
+      <div class="viewer-footer">
+        <span id="instruction">载入后选择标注工具。</span>
+        <span class="cursor">光标 <output id="cursor" aria-live="off">—</output></span>
+      </div>
+      <p id="message" class="message" role="status" hidden></p>
+    </section>
+
+    <aside class="sidebar" aria-label="标注列表">
+      <section class="panel" aria-labelledby="lane-heading">
+        <div class="panel-head">
+          <h2 id="lane-heading">车道 mask</h2>
+          <button id="new-lane" type="button" disabled>＋ 新建车道</button>
+        </div>
+        <p id="lane-empty" class="muted">每个车道绘制一个轮廓。</p>
+        <ul id="lanes" class="lanes"></ul>
+        <div id="lane-draft" class="draft" hidden>
+          <label for="lane-name">车道名称</label>
+          <input id="lane-name" type="text" maxlength="80">
+          <p id="vertex-count" class="muted"></p>
+          <div class="actions">
+            <button id="finish-lane" class="primary" type="button">完成 mask</button>
+            <button id="undo-vertex" type="button">撤销顶点</button>
+            <button id="cancel-lane" type="button">取消草稿</button>
+          </div>
+        </div>
+        <button id="delete-lane" class="danger" type="button" hidden>删除所选车道</button>
+      </section>
+
+      <section class="panel" aria-labelledby="point-heading">
+        <div class="panel-head">
+          <h2 id="point-heading">标定点 <span id="point-count" class="muted">0 / 6</span></h2>
+          <button id="undo-point" type="button" disabled>撤销点操作</button>
+        </div>
+        <p id="point-hint" class="muted">同一相机至少选取 6 个分散的路面点。可先保存草稿。</p>
+        <div class="table-scroll">
+          <table aria-label="标定点原图像素坐标" aria-describedby="point-hint">
+            <thead><tr><th scope="col">点位</th><th scope="col">X（px）</th><th scope="col">Y（px）</th><th scope="col">操作</th></tr></thead>
+            <tbody id="points"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="coordinate-heading">
+        <h2 id="coordinate-heading">输入像素坐标</h2>
+        <form id="coordinate-form" class="coordinates">
+          <label>X <input id="input-x" type="number" min="0" step="any" required disabled></label>
+          <label>Y <input id="input-y" type="number" min="0" step="any" required disabled></label>
+          <button id="add-coordinate" type="submit" disabled>添加</button>
+        </form>
+        <p class="muted">原图左上角为 (0, 0)，X 向右，Y 向下。</p>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="point-dialog" aria-labelledby="edit-title">
+    <form id="edit-form">
+      <h2 id="edit-title">编辑标定点</h2>
+      <div class="coordinates">
+        <label>X <input id="edit-x" type="number" min="0" step="any" required></label>
+        <label>Y <input id="edit-y" type="number" min="0" step="any" required></label>
+      </div>
+      <p id="edit-error" class="error" role="status"></p>
+      <div class="actions">
+        <button id="cancel-edit" type="button">取消</button>
+        <button class="primary" type="submit">应用坐标</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
