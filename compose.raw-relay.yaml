@@ -1,0 +1,28 @@
+name: huawei-infer-raw-relay
+
+services:
+  raw-relay:
+    image: bluenviron/mediamtx:1.22.1@sha256:6f34ff2cb70de9822abf090b51e9a99cebf90f763b764e2364931df9cc27219a
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    cpus: 1.0
+    mem_limit: 512m
+    pids_limit: 128
+    ports:
+      - "127.0.0.1:19997:9997"
+    volumes:
+      - type: bind
+        source: ./config/raw-relay.json
+        target: /mediamtx.yml
+        read_only: true
+        bind: {create_host_path: false}
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+networks:
+  default:
+    name: huawei-infer-raw
